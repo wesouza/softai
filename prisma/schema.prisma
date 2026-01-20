@@ -13,32 +13,176 @@ datasource db {
   provider = "postgresql"
 }
 
+enum Role {
+  ADMIN_NETWORK // admin da franqueadora
+  MANAGER_COMPANY // gerente da unidade
+  MEMBER // operador
+}
+
+enum KnowledgeType {
+  FAQ
+  TRAINING
+  POLICY
+  OTHER
+}
+
+enum MessageRole {
+  SYSTEM
+  USER
+  ASSISTANT
+}
+
 model User {
   id       String  @id @default(cuid())
   name     String?
   avatar   String?
   whatsapp String?
   email    String  @unique
-  password String // hash bcrypt
+  password String // bcrypt hash
 
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  memberships Membership[]
+  sessions    ChatSession[]
+  messages    ChatMessage[]
+
   @@map("users")
 }
 
-// model Company {
-//   id       String  @id @default(cuid())
-//   name     String?
-//   logo     String?
-//   whatsapp String?
-//   email    String?
+model Network {
+  id   String  @id @default(cuid())
+  name String  @unique
+  logo String?
 
-//   matriz    Boolean  @default(false)
-//   active    Boolean  @default(true)
-//   createdAt DateTime @default(now())
-//   updatedAt DateTime @updatedAt
+  // “identidade” do chat
+  brandTone  String? // ex: "profissional, acolhedor, direto"
+  brandVoice String? // regras/guia rápido
 
-//   @@map("companies")
-// }
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  companies      Company[]
+  memberships    Membership[]
+  knowledgeItems KnowledgeItem[]
+  chatSessions   ChatSession[]
+
+  @@map("networks")
+}
+
+model Company {
+  id        String  @id @default(cuid())
+  networkId String
+  network   Network @relation(fields: [networkId], references: [id], onDelete: Cascade)
+
+  name     String
+  city     String?
+  state    String?
+  address  String?
+  whatsapp String?
+  email    String?
+
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships    Membership[]
+  chatSessions   ChatSession[]
+  knowledgeItems KnowledgeItem[]
+
+  @@index([networkId])
+  @@map("companies")
+}
+
+// usuário pode ser da rede (companyId null) e/ou de uma unidade
+model Membership {
+  id        String  @id @default(cuid())
+  userId    String
+  networkId String
+  companyId String?
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  network Network  @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  role   Role    @default(MEMBER)
+  active Boolean @default(true)
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, networkId, companyId])
+  @@index([networkId, companyId])
+  @@map("memberships")
+}
+
+// Base de conhecimento oficial da marca (por rede)
+// (se quiser algo específico da unidade, usa companyId)
+model KnowledgeItem {
+  id        String  @id @default(cuid())
+  networkId String
+  network   Network @relation(fields: [networkId], references: [id], onDelete: Cascade)
+
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  title    String
+  type     KnowledgeType @default(OTHER)
+  content  String
+  isActive Boolean       @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([networkId, type])
+  @@index([networkId, companyId])
+  @@map("knowledge_items")
+}
+
+model ChatSession {
+  id        String  @id @default(cuid())
+  networkId String
+  companyId String?
+  userId    String
+
+  network Network  @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title   String?
+  // contexto extra opcional: campanha, objetivo, etc
+  context Json?
+
+  messages  ChatMessage[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([networkId, companyId, createdAt])
+  @@index([userId, createdAt])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id String @id @default(cuid())
+
+  sessionId String
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  // redundância útil p/ multi-tenant (segurança e query mais rápida)
+  networkId String
+  companyId String?
+
+  role    MessageRole
+  content String
+  meta    Json?
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([sessionId, createdAt])
+  @@index([networkId, companyId, createdAt])
+  @@map("chat_messages")
+}

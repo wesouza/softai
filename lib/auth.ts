@@ -59,6 +59,7 @@ export function clearSessionCookie(res: NextResponse) {
  * ✅ Para ler cookie (Server Components / Route Handlers)
  * Obs: aqui NÃO usamos .set, só leitura
  */
-export function getSessionCookie() {
-  return cookies().get(COOKIE_NAME)?.value;
+export async function getSessionCookie() {
+  const store = await cookies();
+  return store.get(COOKIE_NAME)?.value;
 }
